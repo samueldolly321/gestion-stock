@@ -59,3 +59,22 @@ export async function fetchMe(): Promise<User | null> {
 export function logout(): void {
   clearToken();
 }
+
+// Mot de passe oublié : uniquement pour le Super Admin, avec le code secret du propriétaire
+// (les employés passent par un Admin).
+export async function isPasswordRecoveryEnabled(): Promise<boolean> {
+  try {
+    const { enabled } = await apiFetch<{ enabled: boolean }>('/auth/forgot-password/enabled');
+    return !!enabled;
+  } catch {
+    return false;
+  }
+}
+
+export async function checkRecovery(email: string, code: string): Promise<void> {
+  await apiFetch('/auth/forgot-password/check', { method: 'POST', body: JSON.stringify({ email, code }) });
+}
+
+export async function resetSuperAdminPassword(email: string, code: string, newPassword: string): Promise<void> {
+  await apiFetch('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email, code, newPassword }) });
+}

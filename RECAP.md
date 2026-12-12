@@ -42,7 +42,7 @@ npm run dev      # Front (Vite)  -> http://localhost:3000
 ### Compte de test
 
 - Le 1er compte créé sur une base vide devient automatiquement Super Admin.
-- **Mot de passe oublié** : un employé demande la réinitialisation à un Admin (onglet Utilisateurs) ; le Super Admin utilise la commande `npm run reset-password`. Le lien « Mot de passe oublié ? » du portail de connexion rappelle ces deux voies.
+- **Mot de passe oublié** : sur le portail, « Mot de passe oublié ? » → saisir l'e-mail du **Super Admin** + le **code secret** (variable d'environnement `RECOVERY_CODE`, ≥ 8 caractères ; absente = fonction désactivée) → si les deux sont justes, choisir un nouveau mot de passe (`POST /api/auth/forgot-password/check` puis `/forgot-password`, 5 erreurs par IP → blocage 15 min, action journalisée). Les employés demandent la réinitialisation à un Admin (onglet Utilisateurs). Secours : `npm run reset-password`. Bouton œil pour afficher/masquer les mots de passe du portail.
 
 ---
 

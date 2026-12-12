@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { User } from '../types';
-import { register, login, isRegistrationOpen } from '../services/authService';
+import { register, login, isRegistrationOpen, isPasswordRecoveryEnabled, checkRecovery, resetSuperAdminPassword } from '../services/authService';
 import { getPublicPages, type PublicPages } from '../services/settingsService';
 import {
   LogIn,
@@ -16,7 +16,51 @@ import {
   ShieldCheck,
   ScanBarcode,
   X,
+  Eye,
+  EyeOff,
+  KeyRound,
+  CheckCircle2,
 } from 'lucide-react';
+
+const INPUT_CLS = 'w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl py-2.5 pl-10 pr-4 text-xs text-white outline-none transition';
+
+// Champ mot de passe avec bouton œil : afficher / masquer la saisie.
+function PasswordInput({ value, onChange, disabled, autoComplete, testId, icon: Icon = Lock, placeholder = '••••••••' }: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  autoComplete?: string;
+  testId?: string;
+  icon?: React.ComponentType<{ className?: string }>;
+  placeholder?: string;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <Icon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+      <input
+        type={visible ? 'text' : 'password'}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        required
+        autoComplete={autoComplete}
+        data-testid={testId}
+        className={`${INPUT_CLS} !pr-10`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-cyan-400 transition cursor-pointer"
+        aria-label={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+        title={visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+      >
+        {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  );
+}
 
 // Atouts de la plateforme affichés dans le panneau gauche du portail.
 const FEATURES = [
@@ -51,8 +95,60 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  // Aide « mot de passe oublié » (récupération sans e-mail).
-  const [showForgot, setShowForgot] = useState(false);
+  // Mot de passe oublié (Super Admin + code secret du propriétaire) :
+  // 'email' = vérifier e-mail + code, 'password' = nouveau mot de passe,
+  // 'off' = pas de code secret configuré sur le serveur → simple explication.
+  const [forgotStep, setForgotStep] = useState<null | 'email' | 'password' | 'off'>(null);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotCode, setForgotCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPassword2, setNewPassword2] = useState('');
+  const [success, setSuccess] = useState<string | null>(null);
+  const [recoveryEnabled, setRecoveryEnabled] = useState(false);
+  useEffect(() => {
+    isPasswordRecoveryEnabled().then(setRecoveryEnabled);
+  }, []);
+
+  const openForgot = () => {
+    setForgotStep(recoveryEnabled ? 'email' : 'off');
+    setForgotEmail(email);
+    setForgotCode('');
+    setNewPassword('');
+    setNewPassword2('');
+    setError(null);
+    setSuccess(null);
+  };
+  const closeForgot = () => {
+    setForgotStep(null);
+    setError(null);
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (forgotStep === 'password') {
+      if (newPassword.length < 6) return setError('Le mot de passe doit contenir au moins 6 caractères.');
+      if (newPassword !== newPassword2) return setError('Les mots de passe ne correspondent pas.');
+    }
+    setLoading(true);
+    try {
+      if (forgotStep === 'email') {
+        await checkRecovery(forgotEmail, forgotCode);
+        setForgotStep('password');
+      } else {
+        await resetSuperAdminPassword(forgotEmail, forgotCode, newPassword);
+        setEmail(forgotEmail);
+        setPassword('');
+        setForgotCode('');
+        setForgotStep(null);
+        setSuccess('Mot de passe modifié. Connectez-vous avec le nouveau mot de passe.');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Une erreur est survenue.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Pages publiques éditables (À propos / Confidentialité) + modale de lecture.
   const [pages, setPages] = useState<PublicPages | null>(null);
@@ -65,6 +161,7 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
     e.preventDefault();
     setError(null);
 
+    setSuccess(null);
     if (!email || !password) {
       setError('Veuillez remplir tous les champs requis.');
       return;
@@ -186,14 +283,27 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
           {/* Main heading */}
           <div>
             <h2 className="text-2xl font-bold text-white tracking-tight">
-              {isSignUp ? 'Créer un compte' : 'Portail de connexion'}
+              {forgotStep ? 'Mot de passe oublié' : isSignUp ? 'Créer un compte' : 'Portail de connexion'}
             </h2>
             <p className="mt-1.5 text-xs text-gray-400">
-              {isSignUp
-                ? 'Inscrivez-vous pour obtenir votre espace de gestion ERP personnalisé.'
-                : 'Connectez-vous à votre compte Vokatra-ko.'}
+              {forgotStep === 'email'
+                ? "Saisissez l'adresse e-mail du Super Admin et le code secret."
+                : forgotStep === 'off'
+                  ? 'Comment récupérer l’accès à votre compte.'
+                : forgotStep === 'password'
+                  ? `Choisissez le nouveau mot de passe de ${forgotEmail}.`
+                  : isSignUp
+                    ? 'Inscrivez-vous pour obtenir votre espace de gestion ERP personnalisé.'
+                    : 'Connectez-vous à votre compte Vokatra-ko.'}
             </p>
           </div>
+
+          {success && !forgotStep && (
+            <div className="p-3.5 bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs rounded-xl flex items-start gap-3" data-testid="auth-success">
+              <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+              <div>{success}</div>
+            </div>
+          )}
 
           {/* Error Banner */}
           {error && (
@@ -203,7 +313,101 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
             </div>
           )}
 
+          {/* MOT DE PASSE OUBLIÉ (Super Admin) */}
+          {forgotStep && (
+            <form onSubmit={handleForgotSubmit} className="space-y-4" data-testid="forgot-form">
+              {forgotStep === 'off' ? (
+                <div className="p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-xl space-y-2" data-testid="forgot-off">
+                  <p className="text-[11px] text-cyan-200 leading-relaxed">
+                    Contactez un <strong>administrateur</strong> de votre organisation : il peut
+                    réinitialiser votre mot de passe depuis l'onglet <em>Utilisateurs</em>.
+                  </p>
+                  <p className="text-[11px] text-cyan-200 leading-relaxed">
+                    Si aucun administrateur ne peut vous débloquer, adressez-vous au
+                    <strong> responsable technique</strong> de l'application.
+                  </p>
+                </div>
+              ) : (
+              <>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">
+                  E-mail du Super Admin
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                  <input
+                    type="email"
+                    placeholder="proprietaire@entreprise.com"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    disabled={loading || forgotStep === 'password'}
+                    required
+                    autoFocus
+                    data-testid="forgot-email"
+                    className={`${INPUT_CLS} disabled:opacity-60`}
+                  />
+                </div>
+              </div>
+
+              {forgotStep === 'email' && (
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">Code secret</label>
+                  <PasswordInput
+                    value={forgotCode}
+                    onChange={setForgotCode}
+                    disabled={loading}
+                    autoComplete="off"
+                    testId="forgot-code"
+                    icon={KeyRound}
+                    placeholder="Code connu du propriétaire"
+                  />
+                </div>
+              )}
+
+              {forgotStep === 'password' && (
+                <>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">Nouveau mot de passe</label>
+                    <PasswordInput value={newPassword} onChange={setNewPassword} disabled={loading} autoComplete="new-password" testId="forgot-new" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">Confirmer le mot de passe</label>
+                    <PasswordInput value={newPassword2} onChange={setNewPassword2} disabled={loading} autoComplete="new-password" testId="forgot-confirm" />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full mt-2 flex items-center justify-center gap-2 py-3 px-4 bg-cyan-500 hover:bg-cyan-400 disabled:bg-cyan-800/50 text-white font-bold rounded-xl text-sm transition duration-200 shadow-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></div>
+                ) : (
+                  <>
+                    <KeyRound className="w-4 h-4" />
+                    <span>{forgotStep === 'email' ? 'Continuer' : 'Enregistrer le nouveau mot de passe'}</span>
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Vous êtes employé ? Demandez à un <strong>administrateur</strong> de réinitialiser votre mot de passe dans l'onglet <em>Utilisateurs</em>.
+              </p>
+              </>
+              )}
+
+              <div className="text-center">
+                <button type="button" onClick={closeForgot} className="text-xs text-cyan-400 hover:text-cyan-300 hover:underline font-medium transition cursor-pointer">
+                  ← Retour à la connexion
+                </button>
+              </div>
+            </form>
+          )}
+
           {/* STANDARD EMAIL/PASSWORD AUTH */}
+          {!forgotStep && (
           <form onSubmit={handleEmailAuthSubmit} className="space-y-4">
 
             {isSignUp && (
@@ -248,24 +452,20 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
               <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">
                 Mot de passe
               </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  disabled={loading}
-                  required
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl py-2.5 pl-10 pr-4 text-xs text-white outline-none transition"
-                />
-              </div>
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                disabled={loading}
+                autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                testId="login-password"
+              />
               {!isSignUp && (
                 <div className="text-right">
                   <button
                     type="button"
-                    onClick={() => setShowForgot((v) => !v)}
-                    className="text-[11px] text-cyan-400 hover:text-cyan-300 font-mono transition"
+                    onClick={openForgot}
+                    data-testid="forgot-link"
+                    className="text-[11px] text-cyan-400 hover:text-cyan-300 font-mono transition cursor-pointer"
                   >
                     Mot de passe oublié ?
                   </button>
@@ -273,37 +473,13 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
               )}
             </div>
 
-            {!isSignUp && showForgot && (
-              <div className="p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-xl space-y-2">
-                <p className="text-[11px] text-cyan-200 leading-relaxed">
-                  Contactez un <strong>administrateur</strong> de votre organisation : il peut
-                  réinitialiser votre mot de passe depuis l'onglet <em>Utilisateurs</em>.
-                </p>
-                <p className="text-[11px] text-cyan-200 leading-relaxed">
-                  Si aucun administrateur ne peut vous débloquer, adressez-vous au
-                  <strong> responsable technique</strong> de l'application.
-                </p>
-              </div>
-            )}
-
             {isSignUp && (
               <>
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-mono uppercase text-slate-400 tracking-wider">
                     Confirmer le mot de passe
                   </label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                    <input
-                      type="password"
-                      placeholder="••••••••"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      disabled={loading}
-                      required
-                      className="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 rounded-xl py-2.5 pl-10 pr-4 text-xs text-white outline-none transition"
-                    />
-                  </div>
+                  <PasswordInput value={confirmPassword} onChange={setConfirmPassword} disabled={loading} autoComplete="new-password" />
                 </div>
 
                 <div className="p-3 bg-cyan-500/5 border border-cyan-500/20 rounded-xl">
@@ -354,6 +530,7 @@ export default function AuthPage({ onLoginSuccess }: AuthPageProps) {
               </div>
             )}
           </form>
+          )}
 
           {/* Info notice */}
           <div className="p-3 bg-slate-900/40 border border-slate-800/60 rounded-xl flex items-start gap-2 text-[10px] text-slate-400 leading-relaxed">

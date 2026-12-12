@@ -91,13 +91,33 @@ compteurs de factures/avoirs.
 
 ---
 
+## Mot de passe oublié du Super Admin (code secret)
+
+Sur l'écran de connexion, **« Mot de passe oublié ? »** permet au Super Admin de
+choisir un nouveau mot de passe, à condition de saisir **son e-mail et le code
+secret**. Ce code n'est connu que de toi : il est stocké dans Render, jamais dans
+le code ni dans la base.
+
+**Activer / changer le code :**
+1. Service `vokatra-ko` → onglet **Environment**.
+2. Variable **`RECOVERY_CODE`** → saisis un code d'au moins **8 caractères**
+   (ex. une phrase que toi seul connais) → **Save Changes** (le service redémarre).
+
+Sans `RECOVERY_CODE`, le lien affiche seulement une explication (fonction désactivée).
+Après 5 erreurs, les essais sont bloqués 15 min ; chaque réinitialisation est inscrite
+dans l'*Historique des actions*. Les **employés**, eux, passent par un Admin
+(onglet *Utilisateurs*).
+
+---
+
 ## Réinitialiser un mot de passe (récupération de secours)
 
 Réservé au **responsable technique** (nécessite un accès au service). À utiliser
-quand un **Super Admin** a oublié son mot de passe et que personne ne peut le
-débloquer depuis l'onglet *Utilisateurs*.
+si le code secret est perdu.
 
-1. Onglet **Shell** du service `vokatra-ko` sur Render.
+1. Onglet **Shell** du service `vokatra-ko` sur Render (offres payantes uniquement).
+   Sur l'offre gratuite : lance la commande depuis ton PC, avec
+   `$env:DATABASE_URL = "<External Database URL>"` dans PowerShell.
 2. Lance :
 
    ```bash
@@ -138,6 +158,7 @@ git push
 | `DATABASE_URL` | auto (base Render) | Connexion PostgreSQL (SSL activé automatiquement) |
 | `JWT_SECRET` | auto (généré) | Signature des jetons de connexion |
 | `PORT` | auto (Render) | Port d'écoute du service |
+| `RECOVERY_CODE` | **à saisir toi-même** | Code secret pour « Mot de passe oublié » du Super Admin (8 caractères min.) |
 | `APP_URL` | *(facultatif)* | Inutile ici (front servi par la même origine) ; renseigne l'URL publique si besoin |
 
 ---

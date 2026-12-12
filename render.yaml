@@ -26,3 +26,7 @@ services:
       # inutile pour le CORS puisque le front est servi par la même origine).
       - key: APP_URL
         sync: false
+      # Code secret du propriétaire pour « Mot de passe oublié » (Super Admin).
+      # À saisir dans Render → Environment (8 caractères minimum). Vide = fonction désactivée.
+      - key: RECOVERY_CODE
+        sync: false
