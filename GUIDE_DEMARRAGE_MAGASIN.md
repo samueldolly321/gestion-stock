@@ -335,6 +335,7 @@ Fréquence conseillée : **tous les jours** en fin de journée.
 | Un poste **navigateur** voit « impossible d'accéder au site » | PC principal allumé et Vokatra-ko ouvert ? Même réseau ? Bonne adresse `http://IP:34519` ? Pare-feu ouvert (§6.1) ? |
 | Ça marchait, puis plus rien (multi-postes) | L'IP du PC principal a changé → refaire §6.1 (relever l'IP) et mettre à jour le favori, ou fixer l'IP. |
 | Un caissier a oublié son mot de passe | Le chef le réinitialise dans **Utilisateurs**. |
+| Le chef (Super Admin) a oublié son mot de passe | Écran de connexion → **« Mot de passe oublié ? »** → son e-mail + le **code secret**, puis un nouveau mot de passe. Le code se définit à l'avance dans **Configuration ERP → Code secret « Mot de passe oublié »** (8 caractères min., à noter en lieu sûr). |
 | *(Restaurant)* Un plat affiche « 0 portion » | Un ingrédient de la recette est épuisé : faites une réception ou un ajustement de cet **ingrédient** (survolez « N ingrédients » sous le plat pour voir sa recette). |
 | *(Restaurant)* Alerte « ingrédients insuffisants » après une vente | La vente est enregistrée ; le stock de l'ingrédient était trop bas (réception oubliée ?). Corrigez par une entrée ou un inventaire. |
 

@@ -14,14 +14,16 @@ import {
   Eye,
   Lock,
   Info,
-  AlertTriangle
+  AlertTriangle,
+  KeyRound,
+  EyeOff
 } from 'lucide-react';
 import { Setting, User, Category } from '../types';
 import SectorSetup from './SectorSetup';
 import { sectorLabel, featuresFor } from '../services/sectors';
 import { useMoney } from '../services/CurrencyContext';
 import { saveSettings } from '../services/settingsService';
-import { resetFigures } from '../services/adminService';
+import { resetFigures, getRecoveryCodeStatus, saveRecoveryCode, deleteRecoveryCode, type RecoveryCodeStatus } from '../services/adminService';
 import { showAlert, showConfirm } from '../services/dialog';
 import { apiFetch } from '../services/api';
 import { showToast } from '../services/toast';
@@ -87,6 +89,46 @@ export default function Settings({
   const [resetConfirm, setResetConfirm] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
   const RESET_PHRASE = 'REINITIALISER';
+
+  // Code secret « Mot de passe oublié » (Super Admin uniquement) — jamais relu, seulement l'état.
+  const [recStatus, setRecStatus] = useState<RecoveryCodeStatus | null>(null);
+  const [recCode, setRecCode] = useState('');
+  const [recCode2, setRecCode2] = useState('');
+  const [recShow, setRecShow] = useState(false);
+  const [recBusy, setRecBusy] = useState(false);
+  useEffect(() => {
+    if (isSuperAdmin) getRecoveryCodeStatus().then(setRecStatus).catch(() => setRecStatus(null));
+  }, [isSuperAdmin]);
+
+  const handleSaveRecoveryCode = async () => {
+    if (recCode.trim().length < 8) return showAlert('Le code secret doit contenir au moins 8 caractères.', { variant: 'warning' });
+    if (recCode.trim() !== recCode2.trim()) return showAlert('Les deux codes ne correspondent pas.', { variant: 'warning' });
+    setRecBusy(true);
+    try {
+      setRecStatus(await saveRecoveryCode(recCode.trim()));
+      setRecCode('');
+      setRecCode2('');
+      showToast('Code secret enregistré. Notez-le en lieu sûr.', { title: 'Sécurité' });
+    } catch (err: any) {
+      showAlert(err?.message || "Erreur lors de l'enregistrement du code secret.", { variant: 'error' });
+    } finally {
+      setRecBusy(false);
+    }
+  };
+
+  const handleDeleteRecoveryCode = async () => {
+    const ok = await showConfirm('Supprimer le code secret ? « Mot de passe oublié » ne fonctionnera plus (sauf code fourni par le serveur).', { title: 'Code secret', variant: 'warning' });
+    if (!ok) return;
+    setRecBusy(true);
+    try {
+      setRecStatus(await deleteRecoveryCode());
+      showToast('Code secret supprimé.', { title: 'Sécurité' });
+    } catch (err: any) {
+      showAlert(err?.message || 'Erreur lors de la suppression du code secret.', { variant: 'error' });
+    } finally {
+      setRecBusy(false);
+    }
+  };
 
   const handleResetFigures = async () => {
     if (resetConfirm.trim().toUpperCase() !== RESET_PHRASE) return;
@@ -678,6 +720,104 @@ Les prix ne changent pas (TVA comprise) : seule la part de TVA indiquée sur les
             </div>
 
           </form>
+
+          {/* Sécurité : code secret « Mot de passe oublié » — Super Admin uniquement */}
+          {isSuperAdmin && (
+            <div className="mt-8 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden" data-testid="recovery-code-card">
+              <div className="bg-slate-50 dark:bg-slate-900/60 px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-cyan-500" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Code secret « Mot de passe oublié »</h3>
+                </div>
+                {recStatus && (
+                  <span
+                    data-testid="recovery-status"
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${recStatus.app || recStatus.env
+                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'}`}
+                  >
+                    {recStatus.app ? 'Activé' : recStatus.env ? 'Activé (par le serveur)' : 'Non défini'}
+                  </span>
+                )}
+              </div>
+              <div className="p-5 space-y-4 text-xs text-slate-600 dark:text-slate-300">
+                <p className="max-w-2xl">
+                  Si vous oubliez votre mot de passe, cliquez sur <strong>« Mot de passe oublié ? »</strong> à
+                  l'écran de connexion et saisissez votre e-mail <strong>et ce code</strong>. Choisissez un code
+                  d'au moins 8 caractères que vous seul connaissez, et <strong>notez-le en lieu sûr</strong> :
+                  il n'est plus jamais affiché après l'enregistrement.
+                </p>
+                {recStatus?.env && !recStatus.app && (
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Un code est déjà fourni par le serveur (variable RECOVERY_CODE). Un code défini ici fonctionnera en plus.
+                  </p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl">
+                  <div>
+                    <label className="block mb-1 text-slate-500 dark:text-slate-400">
+                      {recStatus?.app ? 'Nouveau code secret' : 'Code secret'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={recShow ? 'text' : 'password'}
+                        value={recCode}
+                        onChange={(e) => setRecCode(e.target.value)}
+                        disabled={recBusy}
+                        autoComplete="new-password"
+                        placeholder="8 caractères minimum"
+                        data-testid="recovery-code"
+                        className="w-full bg-white dark:bg-slate-950/40 p-2.5 pr-9 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setRecShow((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-500 cursor-pointer"
+                        aria-label={recShow ? 'Masquer le code' : 'Afficher le code'}
+                        title={recShow ? 'Masquer le code' : 'Afficher le code'}
+                      >
+                        {recShow ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block mb-1 text-slate-500 dark:text-slate-400">Confirmer le code</label>
+                    <input
+                      type={recShow ? 'text' : 'password'}
+                      value={recCode2}
+                      onChange={(e) => setRecCode2(e.target.value)}
+                      disabled={recBusy}
+                      autoComplete="new-password"
+                      data-testid="recovery-code2"
+                      className="w-full bg-white dark:bg-slate-950/40 p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveRecoveryCode}
+                    disabled={recBusy || !recCode}
+                    data-testid="recovery-save"
+                    className="px-4 py-2.5 bg-cyan-500 hover:bg-cyan-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    {recBusy ? 'Enregistrement…' : recStatus?.app ? 'Changer le code' : 'Enregistrer le code'}
+                  </button>
+                  {recStatus?.app && (
+                    <button
+                      type="button"
+                      onClick={handleDeleteRecoveryCode}
+                      disabled={recBusy}
+                      data-testid="recovery-delete"
+                      className="px-4 py-2.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl transition cursor-pointer disabled:opacity-40"
+                    >
+                      Supprimer le code
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Zone de danger — Super Admin uniquement */}
           {isSuperAdmin && (

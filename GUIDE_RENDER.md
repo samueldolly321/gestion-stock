@@ -95,15 +95,21 @@ compteurs de factures/avoirs.
 
 Sur l'écran de connexion, **« Mot de passe oublié ? »** permet au Super Admin de
 choisir un nouveau mot de passe, à condition de saisir **son e-mail et le code
-secret**. Ce code n'est connu que de toi : il est stocké dans Render, jamais dans
-le code ni dans la base.
+secret**. Deux façons de définir ce code (l'une ou l'autre suffit, les deux
+peuvent coexister) :
 
-**Activer / changer le code :**
+**A. Dans l'application (le plus simple, marche aussi dans le .exe)**
+Connecté en Super Admin → **Configuration ERP** → bloc **« Code secret « Mot de
+passe oublié » »** → saisis le code (8 caractères min.) deux fois → **Enregistrer**.
+Le code est stocké **haché** en base : il n'est plus jamais affiché, note-le.
+
+**B. Par le serveur (variable d'environnement)**
 1. Service `vokatra-ko` → onglet **Environment**.
 2. Variable **`RECOVERY_CODE`** → saisis un code d'au moins **8 caractères**
    (ex. une phrase que toi seul connais) → **Save Changes** (le service redémarre).
+   Pour le .exe : fichier `.env` à côté de `Vokatra-ko.exe` avec `RECOVERY_CODE=…`.
 
-Sans `RECOVERY_CODE`, le lien affiche seulement une explication (fonction désactivée).
+Sans aucun code, le lien affiche seulement une explication (fonction désactivée).
 Après 5 erreurs, les essais sont bloqués 15 min ; chaque réinitialisation est inscrite
 dans l'*Historique des actions*. Les **employés**, eux, passent par un Admin
 (onglet *Utilisateurs*).

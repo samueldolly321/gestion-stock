@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { isRecoveryEnabled, verifyRecoveryCode } from '../recovery-code.ts';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { users } from '../../db/schema.ts';
@@ -187,32 +187,20 @@ function forgotGuard(req: any, res: any): string | null {
   return key;
 }
 
-// Code secret du propriétaire : variable d'environnement RECOVERY_CODE (jamais en base ni
-// dans le code). Absent ou trop court (< 8 caractères) → réinitialisation désactivée.
-function recoveryCode(): string | null {
-  const c = (process.env.RECOVERY_CODE || '').trim();
-  return c.length >= 8 ? c : null;
-}
-
-// Comparaison à temps constant (empreintes SHA-256 de même longueur).
-function sameCode(given: unknown, expected: string): boolean {
-  const h = (v: string) => createHash('sha256').update(v).digest();
-  return timingSafeEqual(h(String(given ?? '').trim()), h(expected));
-}
-
+// Code secret : réglé dans l'application (haché en base) et/ou RECOVERY_CODE (voir recovery-code.ts).
+// Aucun des deux → réinitialisation désactivée.
 const BAD_CREDENTIALS = "E-mail du Super Admin ou code secret incorrect. Les employés demandent la réinitialisation à un administrateur (onglet Utilisateurs).";
 const DISABLED = "La réinitialisation n'est pas activée sur ce serveur. Contactez le responsable technique de l'application.";
 
 /** Vérifie e-mail du Super Admin + code secret ; renvoie l'utilisateur, ou répond l'erreur et renvoie null. */
 async function verifyRecovery(req: any, res: any, key: string) {
-  const expected = recoveryCode();
-  if (!expected) {
+  if (!(await isRecoveryEnabled())) {
     res.status(503).json({ error: DISABLED });
     return null;
   }
   const { email, code } = req.body ?? {};
   const user = await findSuperAdmin(email);
-  const codeOk = sameCode(code, expected);
+  const codeOk = await verifyRecoveryCode(code);
   if (!user || !codeOk) {
     recordLoginFailure(key, Date.now());
     res.status(401).json({ error: BAD_CREDENTIALS });
@@ -222,8 +210,12 @@ async function verifyRecovery(req: any, res: any, key: string) {
 }
 
 /** GET /api/auth/forgot-password/enabled — le portail n'affiche le lien que si c'est activé. */
-authRouter.get('/forgot-password/enabled', (_req, res) => {
-  res.json({ enabled: !!recoveryCode() });
+authRouter.get('/forgot-password/enabled', async (_req, res) => {
+  try {
+    res.json({ enabled: await isRecoveryEnabled() });
+  } catch {
+    res.json({ enabled: false });
+  }
 });
 
 /** POST /api/auth/forgot-password/check — étape 1 : e-mail du Super Admin + code secret justes ? */

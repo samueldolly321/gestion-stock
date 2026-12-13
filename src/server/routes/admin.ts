@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole, type AuthedRequest } from '../auth-middleware.ts';
 import { resetFigures } from '../reset-figures.ts';
 import { writeAuditLog } from '../helpers.ts';
+import { recoveryStatus, setRecoveryCode, clearRecoveryCode, RECOVERY_MIN_LENGTH } from '../recovery-code.ts';
 
 export const adminRouter = Router();
 
@@ -35,5 +36,57 @@ adminRouter.post('/reset-figures', requireAuth, requireRole('Super Admin'), asyn
   } catch (err) {
     console.error('reset-figures error:', err);
     res.status(500).json({ error: 'Erreur lors de la remise à zéro des chiffres.' });
+  }
+});
+
+/**
+ * Code secret de « Mot de passe oublié » — Super Admin uniquement.
+ * GET : état (réglé dans l'appli ? via RECOVERY_CODE ?) sans jamais renvoyer le code.
+ * PUT { code } : définit/remplace le code (stocké haché). DELETE : le supprime.
+ */
+adminRouter.get('/recovery-code', requireAuth, requireRole('Super Admin'), async (_req, res) => {
+  try {
+    res.json(await recoveryStatus());
+  } catch (err) {
+    console.error('recovery-code status error:', err);
+    res.status(500).json({ error: 'Erreur serveur.' });
+  }
+});
+
+adminRouter.put('/recovery-code', requireAuth, requireRole('Super Admin'), async (req: AuthedRequest, res) => {
+  const code = String(req.body?.code ?? '').trim();
+  if (code.length < RECOVERY_MIN_LENGTH) {
+    return res.status(400).json({ error: `Le code secret doit contenir au moins ${RECOVERY_MIN_LENGTH} caractères.` });
+  }
+  try {
+    await setRecoveryCode(code);
+    await writeAuditLog({
+      userId: req.user!.sub,
+      userName: req.user!.name,
+      action: 'Code secret « Mot de passe oublié » défini',
+      module: 'Configuration',
+      entityId: 'recovery-code',
+    });
+    res.json({ ok: true, ...(await recoveryStatus()) });
+  } catch (err) {
+    console.error('recovery-code set error:', err);
+    res.status(500).json({ error: 'Erreur lors de l\'enregistrement du code secret.' });
+  }
+});
+
+adminRouter.delete('/recovery-code', requireAuth, requireRole('Super Admin'), async (req: AuthedRequest, res) => {
+  try {
+    await clearRecoveryCode();
+    await writeAuditLog({
+      userId: req.user!.sub,
+      userName: req.user!.name,
+      action: 'Code secret « Mot de passe oublié » supprimé',
+      module: 'Configuration',
+      entityId: 'recovery-code',
+    });
+    res.json({ ok: true, ...(await recoveryStatus()) });
+  } catch (err) {
+    console.error('recovery-code clear error:', err);
+    res.status(500).json({ error: 'Erreur lors de la suppression du code secret.' });
   }
 });
